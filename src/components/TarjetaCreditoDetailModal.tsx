@@ -279,14 +279,44 @@ export const TarjetaCreditoDetailModal: React.FC<TarjetaCreditoDetailModalProps>
           )}
 
           {!sapResult && tarjetaCredito.sapDocEntry && (
-            <div className="p-3.5 rounded-2xl text-xs flex items-center justify-between border bg-emerald-50 text-emerald-800 border-emerald-200">
+            <div className="p-3.5 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-2 border bg-emerald-50 text-emerald-800 border-emerald-200">
               <span className="flex items-center gap-1.5 font-medium">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                 Legalización registrada en SAP Business One
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-200 text-emerald-900 font-mono font-bold text-[10px]">
-                DocEntry: #{tarjetaCredito.sapDocEntry}
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-200 text-emerald-900 font-mono font-bold text-[10px]">
+                  DocEntry: #{tarjetaCredito.sapDocEntry}
+                </span>
+                <button
+                  type="button"
+                  disabled={sapSyncing}
+                  onClick={() => handleEnviarSAP(editableLineas)}
+                  className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] flex items-center gap-1 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  title="Verifica si este DocEntry está duplicado con otra solicitud y, de ser así, crea un borrador nuevo en SAP"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Enviar / Verificar en SAP</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!sapResult && !tarjetaCredito.sapDocEntry && (
+            <div className="p-3.5 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-2 border bg-blue-50 text-blue-900 border-blue-200">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Database className="w-4 h-4 text-blue-600" />
+                Pendiente de crear borrador en SAP Business One
               </span>
+              <button
+                type="button"
+                disabled={sapSyncing}
+                onClick={() => handleEnviarSAP(editableLineas)}
+                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Enviar Borrador a SAP B1</span>
+              </button>
             </div>
           )}
 

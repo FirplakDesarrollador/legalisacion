@@ -1512,3 +1512,46 @@ export function agregarMovimientoCaja(cajaId: string, mov: MovimientoCaja): Caja
   }
   return updated;
 }
+
+/**
+ * Genera un código único secuencial (ej. TC-PUB-1001, LEG-PUB-1001) verificando en Supabase
+ * que no exista previamente, para evitar colisiones con códigos antiguos de 3 dígitos (100-999).
+ */
+export async function generarCodigoUnicoSupabase(
+  prefix: 'TC-PUB' | 'LEG-PUB' | 'LEG-2026',
+  tableName: 'legalizaciones_tarjetas_credito' | 'legalizaciones cajas menores' | 'legalizaciones_gastos'
+): Promise<string> {
+  try {
+    const { data } = await supabase
+      .from(tableName)
+      .select('codigo')
+      .ilike('codigo', `${prefix}-%`);
+
+    const usedCodes = new Set<string>();
+    let maxNum = 1000;
+
+    for (const row of data || []) {
+      const c = String(row.codigo || '').trim().toUpperCase();
+      if (!c) continue;
+      usedCodes.add(c);
+      const match = c.match(new RegExp(`^${prefix}-(\\d+)$`, 'i'));
+      if (match) {
+        const val = parseInt(match[1], 10);
+        if (!isNaN(val) && val > maxNum && val < 900000) {
+          maxNum = val;
+        }
+      }
+    }
+
+    let nextNum = maxNum + 1;
+    let candidate = `${prefix}-${nextNum}`;
+    while (usedCodes.has(candidate.toUpperCase())) {
+      nextNum++;
+      candidate = `${prefix}-${nextNum}`;
+    }
+    return candidate;
+  } catch {
+    const uniqueSuffix = String(Date.now()).slice(-6);
+    return `${prefix}-${uniqueSuffix}`;
+  }
+}

@@ -24,6 +24,7 @@ import {
   fetchOrganizationUsers,
   OrganizationUser,
   saveLocalTarjetaCredito,
+  generarCodigoUnicoSupabase,
   supabase
 } from '@/lib/supabase';
 import { CuentaContable, Proveedor, LineaGasto, TarjetaCredito, ResponsableTarjetaCredito, CentroCosto } from '@/types/legalizaciones';
@@ -444,8 +445,7 @@ export default function FormularioTarjetasCreditoPage() {
     setIsSubmitting(true);
 
     try {
-      const randomNum = Math.floor(100 + Math.random() * 900);
-      const codigo = `TC-PUB-${randomNum}`;
+      const codigo = await generarCodigoUnicoSupabase('TC-PUB', 'legalizaciones_tarjetas_credito');
 
       const aprobadorNombreFinal = aprobadorNombre.trim();
       const aprobadorEmailFinal = aprobadorEmail.trim();

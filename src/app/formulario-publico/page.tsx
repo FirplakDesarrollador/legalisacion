@@ -27,6 +27,7 @@ import {
   fetchResponsablesFromSupabase,
   fetchCentrosCostoFromSupabase,
   saveLocalLegalizacion,
+  generarCodigoUnicoSupabase,
   supabase,
 } from '@/lib/supabase';
 import {
@@ -340,8 +341,7 @@ export default function FormularioPublicoPage() {
     setIsSubmitting(true);
 
     try {
-      const randomNum = Math.floor(100 + Math.random() * 900);
-      const codigo = `LEG-PUB-${randomNum}`;
+      const codigo = await generarCodigoUnicoSupabase('LEG-PUB', 'legalizaciones cajas menores');
 
       const cleanLineas = lineas.map(({ soporteFile, soporteFiles, ...rest }) => rest);
 

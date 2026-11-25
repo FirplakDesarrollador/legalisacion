@@ -240,24 +240,73 @@ export async function crearBorradorLegalizacionSAP(
       table: rawLeg.table,
     };
 
-    // 0. IDEMPOTENCIA: Evitar crear borradores duplicados en SAP si ya existen
-    const existingDocEntry = rawLeg.sapDocEntry || rawLeg.sap_doc_entry;
-    if (existingDocEntry) {
-      return {
-        success: true,
-        message: `La legalización ${legalizacion.codigo} ya cuenta con el borrador #${existingDocEntry} en SAP.`,
-        docEntry: Number(existingDocEntry),
-      };
+    const codigoUpper = String(legalizacion.codigo || legalizacion.id || '').toUpperCase();
+    let tableName = 'legalizaciones_gastos';
+    if (codigoUpper.startsWith('TC-') || legalizacion.tarjeta_codigo || legalizacion.table === 'legalizaciones_tarjetas_credito') {
+      tableName = 'legalizaciones_tarjetas_credito';
+    } else if (codigoUpper.startsWith('LEG-PUB-') || legalizacion.table === 'legalizaciones cajas menores') {
+      tableName = 'legalizaciones cajas menores';
     }
 
-    // 0.1 Verificar en Supabase si ya tiene un sap_doc_entry registrado
-    if (legalizacion.id) {
+    /**
+     * Verifica si un número de borrador SAP (sap_doc_entry) ya está asignado a OTRA legalización
+     * distinta en Supabase (por ejemplo, cuando dos registros recibieron el mismo código aleatorio de 3 dígitos).
+     * Si otro registro más antiguo es dueño de ese DocEntry, devuelve true (hay colisión y debe crearse un borrador nuevo).
+     */
+    const esDocEntryDeOtraSolicitud = async (docEntryCandidate: number | string): Promise<boolean> => {
+      if (!docEntryCandidate || !legalizacion.id) return false;
       try {
-        const codigoUpper = String(legalizacion.codigo || legalizacion.id).toUpperCase();
-        let tableName = 'legalizaciones_gastos';
-        if (codigoUpper.startsWith('TC-') || legalizacion.tarjeta_codigo) tableName = 'legalizaciones_tarjetas_credito';
-        else if (codigoUpper.startsWith('LEG-PUB-')) tableName = 'legalizaciones cajas menores';
+        const numVal = Number(docEntryCandidate);
+        const tablesToCheck = [
+          'legalizaciones_tarjetas_credito',
+          'legalizaciones cajas menores',
+          'legalizaciones_gastos',
+        ];
+        for (const tbl of tablesToCheck) {
+          const { data: rows } = await supabase
+            .from(tbl)
+            .select('id, created_at, sap_doc_entry')
+            .eq('sap_doc_entry', tbl === 'legalizaciones cajas menores' ? String(numVal) : numVal);
 
+          if (rows && rows.length > 0) {
+            const otherRows = rows.filter((r: any) => String(r.id) !== String(legalizacion.id));
+            if (otherRows.length > 0) {
+              // Si existe otro registro con el mismo sap_doc_entry:
+              // Si el actual también está en la lista, el dueño legítimo es el más antiguo (menor created_at)
+              const selfRow = rows.find((r: any) => String(r.id) === String(legalizacion.id));
+              if (!selfRow) return true; // Otro registro ya es dueño de este DocEntry
+              const selfTime = selfRow.created_at ? new Date(selfRow.created_at).getTime() : Infinity;
+              const olderOwner = otherRows.some((r: any) => {
+                const t = r.created_at ? new Date(r.created_at).getTime() : 0;
+                return t < selfTime;
+              });
+              if (olderOwner) return true;
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('Error verificando colisión de sap_doc_entry:', e);
+      }
+      return false;
+    };
+
+    // 0. IDEMPOTENCIA: Evitar crear borradores duplicados en SAP si ya existen (salvo colisión con otra solicitud)
+    const existingDocEntry = rawLeg.sapDocEntry || rawLeg.sap_doc_entry;
+    if (existingDocEntry && !rawLeg.forceRecreate) {
+      const colisiona = await esDocEntryDeOtraSolicitud(existingDocEntry);
+      if (!colisiona) {
+        return {
+          success: true,
+          message: `La legalización ${legalizacion.codigo} ya cuenta con el borrador #${existingDocEntry} en SAP.`,
+          docEntry: Number(existingDocEntry),
+        };
+      }
+      console.warn(`[SAP Draft] DocEntry #${existingDocEntry} en ${legalizacion.codigo} (${legalizacion.id}) pertenece a otra solicitud anterior. Se creará un borrador nuevo.`);
+    }
+
+    // 0.1 Verificar en Supabase si ya tiene un sap_doc_entry registrado (y que no sea colisión)
+    if (legalizacion.id && !rawLeg.forceRecreate) {
+      try {
         const { data: dbItem } = await supabase
           .from(tableName)
           .select('sap_doc_entry')
@@ -265,35 +314,52 @@ export async function crearBorradorLegalizacionSAP(
           .maybeSingle();
 
         if (dbItem?.sap_doc_entry) {
-          return {
-            success: true,
-            message: `La legalización ${legalizacion.codigo} ya tenía un borrador registrado en base de datos (#${dbItem.sap_doc_entry}).`,
-            docEntry: Number(dbItem.sap_doc_entry),
-          };
+          const colisiona = await esDocEntryDeOtraSolicitud(dbItem.sap_doc_entry);
+          if (!colisiona) {
+            return {
+              success: true,
+              message: `La legalización ${legalizacion.codigo} ya tenía un borrador registrado en base de datos (#${dbItem.sap_doc_entry}).`,
+              docEntry: Number(dbItem.sap_doc_entry),
+            };
+          }
+          console.warn(`[SAP Draft] DocEntry #${dbItem.sap_doc_entry} en BD para ${legalizacion.id} colisiona con otra solicitud. Se creará un nuevo borrador.`);
         }
       } catch (errDb) {
         console.warn('Error verificando existencia previa en Supabase:', errDb);
       }
     }
 
-    // 0.2 Verificar en SAP Service Layer si ya existe un U_HBT_LEGENC para este código
-    if (legalizacion.codigo && legalizacion.codigo.trim().length > 3) {
+    // 0.2 Verificar en SAP Service Layer si ya existe un U_HBT_LEGENC para esta solicitud específica
+    if (legalizacion.codigo && legalizacion.codigo.trim().length > 3 && !rawLeg.forceRecreate) {
       try {
-        const filterStr = `contains(U_Comentario, '${legalizacion.codigo.trim()}')`;
-        const resCheck = await fetch(`${baseUrl}/U_HBT_LEGENC?$filter=${filterStr}&$top=1&$select=Code,U_Comentario`, {
+        // Buscar primero por ID único si está en U_Comentario, o por código verificando que no pertenezca a otra solicitud y coincida el valor
+        const filterStr = legalizacion.id
+          ? `contains(U_Comentario, '${legalizacion.id.trim()}') or contains(U_Comentario, '${legalizacion.codigo.trim()}')`
+          : `contains(U_Comentario, '${legalizacion.codigo.trim()}')`;
+        const resCheck = await fetch(`${baseUrl}/U_HBT_LEGENC?$filter=${filterStr}&$top=5&$select=Code,U_Comentario,U_VlrTotal`, {
           headers: { Cookie: session.cookieHeader },
         });
         if (resCheck.ok) {
           const dataCheck = await resCheck.json();
           if (dataCheck.value && dataCheck.value.length > 0) {
-            const existingCode = dataCheck.value[0].Code;
-            const docEntryNum = parseInt(existingCode, 10);
-            await actualizarSupabaseConDocEntry(legalizacion, docEntryNum);
-            return {
-              success: true,
-              message: `Borrador ya existente en SAP (#${docEntryNum}) para ${legalizacion.codigo}.`,
-              docEntry: docEntryNum,
-            };
+            for (const cand of dataCheck.value) {
+              const docEntryNum = parseInt(cand.Code, 10);
+              const comentario = String(cand.U_Comentario || '');
+              const matchesId = Boolean(legalizacion.id && comentario.includes(String(legalizacion.id)));
+              const colisiona = await esDocEntryDeOtraSolicitud(docEntryNum);
+              const totalSap = Number(cand.U_VlrTotal ?? -1);
+              const totalLeg = Number(legalizacion.totalGastos ?? 0);
+              const matchesTotal = totalSap >= 0 && Math.abs(totalSap - totalLeg) <= 5;
+
+              if (matchesId || (!colisiona && matchesTotal)) {
+                await actualizarSupabaseConDocEntry(legalizacion, docEntryNum);
+                return {
+                  success: true,
+                  message: `Borrador ya existente en SAP (#${docEntryNum}) para ${legalizacion.codigo}.`,
+                  docEntry: docEntryNum,
+                };
+              }
+            }
           }
         }
       } catch (checkErr) {
