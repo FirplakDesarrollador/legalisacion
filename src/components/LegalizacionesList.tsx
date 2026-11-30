@@ -47,6 +47,7 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
     saldo: '',
     estado: '',
     gestion: '',
+    aprobador: '',
     fechaAprobacion: '',
     fechaProcesado: '',
   });
@@ -63,6 +64,7 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
       saldo: '',
       estado: '',
       gestion: '',
+      aprobador: '',
       fechaAprobacion: '',
       fechaProcesado: '',
     });
@@ -318,6 +320,13 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
       const currentGestion = String(localGestion[l.id] ?? l.gestionContable ?? '').toLowerCase().trim() === 'procesado' ? 'Procesado' : 'Por procesar';
       if (currentGestion.toLowerCase() !== colFilters.gestion.toLowerCase()) return false;
     }
+    if (colFilters.aprobador.trim()) {
+      const q = colFilters.aprobador.toLowerCase();
+      const match =
+        (l.aprobadorNombre || '').toLowerCase().includes(q) ||
+        (l.aprobadorEmail || '').toLowerCase().includes(q);
+      if (!match) return false;
+    }
     if (colFilters.fechaAprobacion.trim()) {
       const q = colFilters.fechaAprobacion.toLowerCase();
       const fp = l.fechaAprobacion || (l as any).fecha_aprobacion;
@@ -513,6 +522,7 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
               <th className="py-3 px-3 text-right">Saldo en Caja</th>
               <th className="py-3 px-3">Estado</th>
               <th className="py-3 px-3">Gestión Contable</th>
+              <th className="py-3 px-3">Aprobador</th>
               <th className="py-3 px-3">Fecha de Aprobación</th>
               <th className="py-3 px-3">Fecha de Procesado</th>
             </tr>
@@ -611,6 +621,15 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
                 <th className="py-1 px-2">
                   <input
                     type="text"
+                    value={colFilters.aprobador}
+                    onChange={(e) => setColFilters((prev) => ({ ...prev, aprobador: e.target.value }))}
+                    placeholder="Filtrar aprobador..."
+                    className="w-full px-2 py-0.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500 font-normal"
+                  />
+                </th>
+                <th className="py-1 px-2">
+                  <input
+                    type="text"
                     value={colFilters.fechaAprobacion}
                     onChange={(e) => setColFilters((prev) => ({ ...prev, fechaAprobacion: e.target.value }))}
                     placeholder="Fecha apr..."
@@ -632,7 +651,7 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
           <tbody className="divide-y divide-slate-100">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={11} className="py-12 text-center">
+                <td colSpan={12} className="py-12 text-center">
                   <div className="flex flex-col items-center justify-center space-y-3 max-w-md mx-auto text-slate-500">
                     <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
                       <Clock className="w-5 h-5" />
@@ -787,6 +806,18 @@ export const LegalizacionesList: React.FC<LegalizacionesListProps> = ({
                         </select>
                       );
                     })()}
+                  </td>
+                  <td className="py-3.5 px-4">
+                    {leg.aprobadorNombre || leg.aprobadorEmail ? (
+                      <div>
+                        <p className="font-semibold text-slate-900">{leg.aprobadorNombre || '—'}</p>
+                        {leg.aprobadorEmail && (
+                          <p className="text-[10px] text-slate-500 font-normal">{leg.aprobadorEmail}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400 text-[11px] font-mono">—</span>
+                    )}
                   </td>
                   <td className="py-3.5 px-4 text-slate-700">
                     {leg.fechaAprobacion ? (
